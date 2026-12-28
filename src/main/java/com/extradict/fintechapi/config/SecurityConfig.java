@@ -1,7 +1,9 @@
 package com.extradict.fintechapi.config;
 
+import com.extradict.fintechapi.filter.AuthenticatedUserRateLimitFilter;
 import com.extradict.fintechapi.filter.RateLimitFilter;
 import com.extradict.fintechapi.security.JwtAuthFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -20,11 +22,15 @@ public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
     private final RateLimitFilter rateLimitFilter;
+    private final AuthenticatedUserRateLimitFilter authenticatedUserRateLimitFilter;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter,
-                          RateLimitFilter rateLimitFilter) {
+                          RateLimitFilter rateLimitFilter,
+                          AuthenticatedUserRateLimitFilter
+                                  authenticatedUserRateLimitFilter) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.rateLimitFilter = rateLimitFilter;
+        this.authenticatedUserRateLimitFilter = authenticatedUserRateLimitFilter;
     }
 
     @Bean
@@ -45,10 +51,11 @@ public class SecurityConfig {
                     "/api/health").permitAll()
                 .anyRequest().authenticated()
             )
-            .addFilterBefore(rateLimitFilter,
-                UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthFilter,
-                UsernamePasswordAuthenticationFilter.class);
+                UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(rateLimitFilter, JwtAuthFilter.class)
+            .addFilterAfter(
+                    authenticatedUserRateLimitFilter, JwtAuthFilter.class);
 
         return http.build();
     }
@@ -56,6 +63,31 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration() {
+        FilterRegistrationBean<JwtAuthFilter> registration =
+                new FilterRegistrationBean<>(jwtAuthFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration() {
+        FilterRegistrationBean<RateLimitFilter> registration =
+                new FilterRegistrationBean<>(rateLimitFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<AuthenticatedUserRateLimitFilter>
+    authenticatedUserRateLimitFilterRegistration() {
+        FilterRegistrationBean<AuthenticatedUserRateLimitFilter> registration =
+                new FilterRegistrationBean<>(authenticatedUserRateLimitFilter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

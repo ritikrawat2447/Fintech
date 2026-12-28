@@ -20,8 +20,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    // One bucket per IP address
-    // ConcurrentHashMap is thread-safe — multiple requests can come simultaneously
     private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
 
     @Override
@@ -31,46 +29,33 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        // Get client IP
-        String ip = getClientIp(request);
+        String ip = request.getRemoteAddr();
+        Bucket bucket = buckets.computeIfAbsent(ip, key -> createNewBucket());
 
-        // Get or create bucket for this IP
-        Bucket bucket = buckets.computeIfAbsent(ip, this::createNewBucket);
-
-        // Try to take 1 token
         if (bucket.tryConsume(1)) {
-            // Token available → allow request through
             filterChain.doFilter(request, response);
         } else {
-            // No tokens left → reject with 429
-            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getWriter().write(
-                "{\"error\":\"Too many requests\"," +
-                "\"message\":\"Rate limit exceeded. Try again in 1 minute.\"," +
-                "\"retryAfter\":60}"
-            );
+            reject(response);
         }
     }
 
-    private Bucket createNewBucket(String ip) {
-        // 20 requests per minute per IP
-        // Refill 20 tokens every 1 minute
+    private Bucket createNewBucket() {
         Bandwidth limit = Bandwidth.classic(
-            20,
-            Refill.intervally(20, Duration.ofMinutes(1))
+            300,
+            Refill.intervally(300, Duration.ofMinutes(1))
         );
         return Bucket.builder()
                 .addLimit(limit)
                 .build();
     }
 
-    private String getClientIp(HttpServletRequest request) {
-        // Check X-Forwarded-For header first (for requests behind proxy/load balancer)
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isEmpty()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+    static void reject(HttpServletResponse response) throws IOException {
+        response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.getWriter().write(
+            "{\"error\":\"Too many requests\"," +
+            "\"message\":\"Rate limit exceeded. Try again in 1 minute.\"," +
+            "\"retryAfter\":60}"
+        );
     }
 }
